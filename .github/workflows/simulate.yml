@@ -1,0 +1,44 @@
+name: Simulation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    name: Icarus Verilog testbench
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Icarus Verilog
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog
+
+      - name: Compile
+        run: iverilog -g2012 -Wall -o sim.vvp rtl/*.v tb/tb_i2c_protocol.v
+
+      - name: Run testbench
+        run: |
+          timeout 300 vvp -n sim.vvp | tee sim.log
+          # Fail the job unless the testbench finished and reported zero failures
+          grep -q "TEST SUMMARY" sim.log || { echo "::error::Testbench did not finish"; exit 1; }
+          if ! grep -Eq "TEST SUMMARY: [0-9]+ PASSED, 0 FAILED" sim.log; then
+            echo "::error::Some tests failed"; grep "\[FAIL\]" sim.log; exit 1
+          fi
+
+      - name: Upload log and waveform
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: simulation-results
+          path: |
+            sim.log
+            i2c_protocol_sim.vcd
+          if-no-files-found: ignore
